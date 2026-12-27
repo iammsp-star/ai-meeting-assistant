@@ -18,7 +18,7 @@ export function useSpeechRecognition() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const SpeechRecognition = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (SpeechRecognition) {
         recognitionRef.current = new SpeechRecognition();
         recognitionRef.current.continuous = true;
@@ -46,6 +46,11 @@ export function useSpeechRecognition() {
 
         recognitionRef.current.onerror = (event: any) => {
           console.error('Speech recognition error', event.error);
+          // These errors cannot recover by themselves, so stop the auto-restart loop
+          if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+            isListeningRef.current = false;
+            setIsListening(false);
+          }
         };
 
         // Auto restart if it stops, unless manually stopped
@@ -64,6 +69,8 @@ export function useSpeechRecognition() {
     }
 
     return () => {
+      // Prevent onend from restarting recognition after unmount
+      isListeningRef.current = false;
       if (recognitionRef.current) {
         recognitionRef.current.stop();
       }
@@ -71,6 +78,11 @@ export function useSpeechRecognition() {
   }, []); // Run only once to setup the instance
 
   const toggleListening = useCallback(() => {
+    if (!recognitionRef.current) {
+      console.warn('Speech Recognition API not supported in this browser.');
+      return;
+    }
+
     if (isListening) {
       setIsListening(false);
       recognitionRef.current?.stop();
