@@ -27,20 +27,29 @@ export function useOllama() {
         }),
       });
 
+      if (!response.ok) {
+        const details = await response.json().catch(() => null);
+        setGeneratedResponse(`ERROR: Ollama returned ${response.status}. ${details?.error ?? ''}`.trim());
+        return;
+      }
+
       if (!response.body) throw new Error('ReadableStream not yet supported in this browser.');
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      let buffer = '';
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
 
-        const chunk = decoder.decode(value, { stream: true });
-        // The API returns NDJSON (newline-delimited JSON)
-        const lines = chunk.split('\n').filter((line) => line.trim() !== '');
-        
+        // The API returns NDJSON (newline-delimited JSON). A network chunk can end
+        // mid-line, so keep the incomplete tail until the rest of it arrives.
+        const lines = buffer.split('\n');
+        buffer = done ? '' : lines.pop() ?? '';
+
         for (const line of lines) {
+          if (line.trim() === '') continue;
           try {
             const parsed = JSON.parse(line);
             if (parsed.response) {
@@ -50,6 +59,8 @@ export function useOllama() {
             console.error('Error parsing JSON chunk', e);
           }
         }
+
+        if (done) break;
       }
     } catch (error) {
       console.error('Error generating response:', error);
